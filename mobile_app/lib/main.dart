@@ -319,9 +319,9 @@ class TeacherDashboard extends StatelessWidget {
             const SizedBox(height: 40),
             ElevatedButton.icon(
               onPressed: () {
-                // We will build the Create Class screen next
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Create Class coming soon!')),
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (context) => CreateClassScreen(token: token)),
                 );
               },
               icon: const Icon(Icons.add),
@@ -343,6 +343,107 @@ class TeacherDashboard extends StatelessWidget {
               style: ElevatedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 15),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class CreateClassScreen extends StatefulWidget {
+  final String token;
+  const CreateClassScreen({super.key, required this.token});
+
+  @override
+  State<CreateClassScreen> createState() => _CreateClassScreenState();
+}
+
+class _CreateClassScreenState extends State<CreateClassScreen> {
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _subjectController = TextEditingController();
+  final TextEditingController _gradeController = TextEditingController();
+  bool _isLoading = false;
+
+  Future<void> _createClass() async {
+    setState(() => _isLoading = true);
+
+    final url = Uri.parse('http://127.0.0.1:8000/classes/create');
+    
+    try {
+      final response = await http.post(
+        url,
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer ${widget.token}",
+        },
+        body: jsonEncode({
+          "name": _nameController.text.trim(),
+          "subject": _subjectController.text.trim(),
+          "grade": _gradeController.text.trim(),
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Class Created! Code: ${data['class_code']}')),
+          );
+          Navigator.pop(context); // Go back to dashboard
+        }
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Failed to create class.')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Connection error.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Create New Class'), backgroundColor: Colors.blue, foregroundColor: Colors.white),
+      body: Padding(
+        padding: const EdgeInsets.all(24.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _nameController,
+              decoration: const InputDecoration(labelText: 'Class Name (e.g., RE Grade 11)', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _subjectController,
+              decoration: const InputDecoration(labelText: 'Subject (e.g., Religious Education)', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _gradeController,
+              decoration: const InputDecoration(labelText: 'Grade (e.g., 11)', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton(
+              onPressed: _isLoading ? null : _createClass,
+              style: ElevatedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                backgroundColor: Colors.blue,
+                foregroundColor: Colors.white,
+              ),
+              child: _isLoading 
+                  ? const CircularProgressIndicator(color: Colors.white)
+                  : const Text('CREATE CLASS', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
         ),
