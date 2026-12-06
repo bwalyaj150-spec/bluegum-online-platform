@@ -1,0 +1,273 @@
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+void main() {
+  runApp(const EducationalApp());
+}
+
+class EducationalApp extends StatelessWidget {
+  const EducationalApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'BLUEGUM ONLINE PLATFORM',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
+        useMaterial3: true,
+      ),
+      home: const LoginScreen(),
+    );
+  }
+}
+
+/// Bluegum logo: an open book with a gum leaf growing from the spine.
+class BluegumLogo extends StatelessWidget {
+  final double size;
+  const BluegumLogo({super.key, this.size = 100});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(painter: _BluegumLogoPainter()),
+    );
+  }
+}
+
+class _BluegumLogoPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Everything below is drawn on a 512 x 512 grid and scaled to fit.
+    canvas.scale(size.width / 512, size.height / 512);
+    const full = Rect.fromLTWH(0, 0, 512, 512);
+
+    // Rounded blue background
+    final bgPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFF42A5F5), Color(0xFF1565C0)],
+      ).createShader(full);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(full, const Radius.circular(112)),
+      bgPaint,
+    );
+
+    // Gum leaf (tilted 12 degrees around the spine)
+    canvas.save();
+    canvas.translate(256, 276);
+    canvas.rotate(12 * math.pi / 180);
+    canvas.translate(-256, -276);
+
+    final leafPath = Path()
+      ..moveTo(256, 276)
+      ..cubicTo(196, 226, 196, 146, 256, 84)
+      ..cubicTo(316, 146, 316, 226, 256, 276)
+      ..close();
+    final leafPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFFB9F6CA), Color(0xFF4DD0E1)],
+      ).createShader(const Rect.fromLTWH(196, 84, 120, 192));
+    canvas.drawPath(leafPath, leafPaint);
+
+    final ribPaint = Paint()
+      ..color = const Color(0x8C1976D2)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(256, 268), const Offset(256, 120), ribPaint);
+    canvas.restore();
+
+    // Book cover edge
+    final basePath = Path()
+      ..moveTo(256, 412)
+      ..cubicTo(216, 378, 146, 370, 90, 386)
+      ..lineTo(90, 372)
+      ..cubicTo(146, 356, 216, 364, 256, 398)
+      ..cubicTo(296, 364, 366, 356, 422, 372)
+      ..lineTo(422, 386)
+      ..cubicTo(366, 370, 296, 378, 256, 412)
+      ..close();
+    canvas.drawPath(basePath, Paint()..color = const Color(0xFF90CAF9));
+
+    // Left page
+    final leftPage = Path()
+      ..moveTo(256, 398)
+      ..cubicTo(220, 364, 150, 356, 100, 370)
+      ..lineTo(100, 254)
+      ..cubicTo(150, 240, 220, 248, 256, 280)
+      ..close();
+    canvas.drawPath(leftPage, Paint()..color = Colors.white);
+
+    // Right page
+    final rightPage = Path()
+      ..moveTo(256, 398)
+      ..cubicTo(292, 364, 362, 356, 412, 370)
+      ..lineTo(412, 254)
+      ..cubicTo(362, 240, 292, 248, 256, 280)
+      ..close();
+    canvas.drawPath(rightPage, Paint()..color = const Color(0xFFE3F2FD));
+
+    // Spine
+    final spinePaint = Paint()
+      ..color = const Color(0x591976D2)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(256, 280), const Offset(256, 398), spinePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final TextEditingController _identifierController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+  bool _isLoading = false;
+
+  @override
+  void dispose() {
+    _identifierController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _login() async {
+    setState(() {
+      _isLoading = true;
+    });
+
+    final String identifier = _identifierController.text.trim();
+    final String password = _passwordController.text.trim();
+
+    // Smart Logic: If it contains an '@', it's a Teacher email. Otherwise, it's a Student Number.
+    bool isEmail = identifier.contains('@');
+    String endpoint = isEmail ? '/login' : '/login/student';
+
+    // NOTE: If you are using an Android Emulator, change 127.0.0.1 to 10.0.2.2
+    final url = Uri.parse('http://127.0.0.1:8000$endpoint');
+
+    try {
+      final Map<String, String> bodyData = isEmail
+          ? {
+              "email": identifier,
+              "password": password,
+            }
+          : {
+              "student_number": identifier,
+              "password": password,
+            };
+
+      final response = await http.post(
+        url,
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode(bodyData),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Welcome back! Logged in as ${data['role']}.')),
+          );
+        }
+      } else {
+        final errorData = jsonDecode(response.body);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Error: ${errorData['detail']}')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Connection error. Is the backend running?')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Center(child: BluegumLogo(size: 100)),
+              const SizedBox(height: 20),
+              const Text(
+                'BLUEGUM ONLINE PLATFORM',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 1.5),
+              ),
+              const SizedBox(height: 40),
+
+              // Single Login Field for Email OR Student Number
+              TextField(
+                controller: _identifierController,
+                decoration: const InputDecoration(
+                  labelText: 'Email or Student Number',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.person),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Password Field
+              TextField(
+                controller: _passwordController,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Password',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.lock),
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              // Login Button
+              ElevatedButton(
+                onPressed: _isLoading ? null : _login,
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  backgroundColor: Colors.blue,
+                  foregroundColor: Colors.white,
+                ),
+                child: _isLoading
+                    ? const CircularProgressIndicator(color: Colors.white)
+                    : const Text('LOGIN', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
