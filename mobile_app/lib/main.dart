@@ -514,14 +514,137 @@ class _MyClassesScreenState extends State<MyClassesScreen> {
                         isThreeLine: true,
                         trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                         onTap: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Class details coming soon!')),
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => TeacherClassDetailsScreen(
+                                token: widget.token,
+                                classId: cls['id'],
+                                className: cls['name'],
+                                classCode: cls['class_code'],
+                              ),
+                            ),
                           );
                         },
                       ),
                     );
                   },
                 ),
+    );
+  }
+}
+
+class TeacherClassDetailsScreen extends StatefulWidget {
+  final String token;
+  final int classId;
+  final String className;
+  final String classCode;
+
+  const TeacherClassDetailsScreen({
+    super.key, 
+    required this.token, 
+    required this.classId, 
+    required this.className,
+    required this.classCode,
+  });
+
+  @override
+  State<TeacherClassDetailsScreen> createState() => _TeacherClassDetailsScreenState();
+}
+
+class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
+  List<dynamic> _students = [];
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchRegister();
+  }
+
+  Future<void> _fetchRegister() async {
+    final url = Uri.parse('http://127.0.0.1:8000/classes/${widget.classId}/register');
+    try {
+      final response = await http.get(
+        url,
+        headers: {"Authorization": "Bearer ${widget.token}"},
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        setState(() {
+          _students = data['students'];
+          _isLoading = false;
+        });
+      } else {
+        setState(() => _isLoading = false);
+      }
+    } catch (e) {
+      setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.className),
+        backgroundColor: Colors.blue,
+        foregroundColor: Colors.white,
+      ),
+      body: Column(
+        children: [
+          // Class Code Header
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            color: Colors.blue.shade50,
+            child: Column(
+              children: [
+                const Text('Class Code', style: TextStyle(color: Colors.blue, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 5),
+                Text(widget.classCode, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, letterSpacing: 2)),
+              ],
+            ),
+          ),
+          
+          // Student List
+          const Padding(
+            padding: EdgeInsets.all(16.0),
+            child: Text('Student Register', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          ),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _students.isEmpty
+                    ? const Center(child: Text('No students enrolled yet.'))
+                    : ListView.builder(
+                        itemCount: _students.length,
+                        itemBuilder: (context, index) {
+                          final student = _students[index];
+                          return ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: Colors.blue.shade100,
+                              child: Text(student['full_name'][0].toUpperCase()),
+                            ),
+                            title: Text(student['full_name']),
+                            subtitle: Text(student['student_number']),
+                          );
+                        },
+                      ),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Live Audio coming next!')),
+          );
+        },
+        backgroundColor: Colors.red,
+        icon: const Icon(Icons.mic, color: Colors.white),
+        label: const Text('START LIVE CLASS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+      ),
     );
   }
 }
