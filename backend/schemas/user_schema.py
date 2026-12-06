@@ -83,3 +83,6 @@ class TopicListResponse(BaseModel):
     class_name: str
     total_topics: int
     topics: list[TopicResponse]
+
+class EndLiveRequest(BaseModel):
+    live_code: str
