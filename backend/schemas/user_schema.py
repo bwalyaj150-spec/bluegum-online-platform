@@ -77,3 +77,9 @@ class TopicResponse(BaseModel):
     title: str
     notes_content: str | None
     message: str
+
+class TopicListResponse(BaseModel):
+    class_id: int
+    class_name: str
+    total_topics: int
+    topics: list[TopicResponse]

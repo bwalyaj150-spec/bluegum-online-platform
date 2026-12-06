@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from database import SessionLocal
 import models
-from schemas.user_schema import ClassResponse
+from schemas.user_schema import ClassResponse, TopicListResponse
 from auth import get_current_user
 from typing import List
 
@@ -52,4 +52,34 @@ def get_my_classes(
         "full_name": student_profile.full_name,
         "total_classes": len(classes_list),
         "classes": classes_list
+    }
+
+@router.get("/student/classes/{class_id}/topics", response_model=TopicListResponse)
+def get_class_topics(
+    class_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    if current_user.role != "student":
+        raise HTTPException(status_code=403, detail="Only students can access this endpoint")
+
+    student_profile = db.query(models.StudentProfile).filter(models.StudentProfile.user_id == current_user.id).first()
+    
+    # Check if the student is enrolled in this class
+    enrolment = db.query(models.ClassEnrolment).filter(
+        models.ClassEnrolment.class_id == class_id,
+        models.ClassEnrolment.student_profile_id == student_profile.id
+    ).first()
+
+    if not enrolment:
+        raise HTTPException(status_code=403, detail="You are not enrolled in this class")
+
+    class_obj = db.query(models.Class).filter(models.Class.id == class_id).first()
+    topics = db.query(models.Topic).filter(models.Topic.class_id == class_id).all()
+
+    return {
+        "class_id": class_obj.id,
+        "class_name": class_obj.name,
+        "total_topics": len(topics),
+        "topics": topics
     }
