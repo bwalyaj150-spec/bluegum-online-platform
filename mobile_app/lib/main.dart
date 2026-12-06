@@ -584,6 +584,104 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
     }
   }
 
+  Future<void> _startLiveClass(BuildContext context) async {
+    final TextEditingController topicController = TextEditingController();
+    
+    // 1. Ask for the Topic Title
+    String? topicTitle = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Start Live Class'),
+        content: TextField(
+          controller: topicController,
+          decoration: const InputDecoration(labelText: 'Enter Topic (e.g., Introduction)'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, topicController.text.trim()),
+            child: const Text('Start'),
+          ),
+        ],
+      ),
+    );
+
+    if (topicTitle == null || topicTitle.isEmpty) return;
+
+    // 2. Create the Topic
+    final topicUrl = Uri.parse('http://127.0.0.1:8000/classes/${widget.classId}/topics');
+    try {
+      final topicResponse = await http.post(
+        topicUrl,
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer ${widget.token}",
+        },
+        body: jsonEncode({"title": topicTitle, "notes_content": "Live session notes"}),
+      );
+
+      if (topicResponse.statusCode != 200) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Failed to create topic')));
+        return;
+      }
+      
+      final topicData = jsonDecode(topicResponse.body);
+      final int topicId = topicData['id'];
+
+      // 3. Start the Live Session
+      final liveUrl = Uri.parse('http://127.0.0.1:8000/classes/${widget.classId}/start-live');
+      final liveResponse = await http.post(
+        liveUrl,
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer ${widget.token}",
+        },
+        body: jsonEncode({"topic_id": topicId}),
+      );
+
+      if (liveResponse.statusCode == 200) {
+        final liveData = jsonDecode(liveResponse.body);
+        final String liveCode = liveData['live_code'];
+
+        if (mounted) {
+          // Show the Live Code to the teacher
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (context) => AlertDialog(
+              title: const Text('🔴 LIVE NOW'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Share this Live Code with your students:'),
+                  const SizedBox(height: 20),
+                  Text(liveCode, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.red)),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    // Here we will later add the navigation to the actual audio room
+                  }, 
+                  child: const Text('END CLASS (Coming Soon)'),
+                ),
+              ],
+            ),
+          );
+        }
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Failed to start live class')));
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Connection error')));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -636,11 +734,7 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Live Audio coming next!')),
-          );
-        },
+        onPressed: () => _startLiveClass(context),
         backgroundColor: Colors.red,
         icon: const Icon(Icons.mic, color: Colors.white),
         label: const Text('START LIVE CLASS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),

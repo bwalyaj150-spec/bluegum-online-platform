@@ -75,3 +75,16 @@ class Topic(Base):
 
     # Relationships
     school_class = relationship("Class")
+
+class LiveSession(Base):
+    __tablename__ = "live_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=False)
+    topic_id = Column(Integer, ForeignKey("topics.id"), nullable=False)
+    live_code = Column(String, unique=True, index=True, nullable=False)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    school_class = relationship("Class")
+    topic = relationship("Topic")

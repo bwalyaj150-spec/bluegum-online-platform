@@ -8,7 +8,8 @@ from schemas.user_schema import (
     ClassCreateRequest, ClassResponse, 
     NewStudentRequest, NewStudentResponse, 
     AddExistingStudentRequest, AddExistingStudentResponse,
-    ClassRegisterResponse, TopicCreateRequest, TopicResponse
+    ClassRegisterResponse, TopicCreateRequest, TopicResponse,
+    StartLiveRequest, StartLiveResponse
 )
 from auth import get_current_user
 from auth import get_password_hash
@@ -246,4 +247,32 @@ def get_teacher_classes(
     return {
         "total_classes": len(classes),
         "classes": classes
+    }
+
+@router.post("/classes/{class_id}/start-live", response_model=StartLiveResponse)
+def start_live_session(
+    class_id: int,
+    request: StartLiveRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    class_obj = db.query(models.Class).filter(models.Class.id == class_id).first()
+    if not class_obj or class_obj.teacher_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to start this class")
+
+    live_code = f"LIVE-{random.randint(1000, 9999)}"
+
+    new_session = models.LiveSession(
+        class_id=class_obj.id,
+        topic_id=request.topic_id,
+        live_code=live_code,
+        is_active=True
+    )
+    db.add(new_session)
+    db.commit()
+    db.refresh(new_session)
+
+    return {
+        "live_code": live_code,
+        "message": "Live session started successfully! Share this code with your students."
     }
