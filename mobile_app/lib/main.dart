@@ -182,10 +182,21 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
+        final String token = data['access_token'];
+        final String role = data['role'];
+
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Welcome back! Logged in as ${data['role']}.')),
-          );
+          if (role == 'teacher') {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (context) => TeacherDashboard(token: token)),
+            );
+          } else {
+            // We will build the student dashboard later
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Student dashboard coming soon!')),
+            );
+          }
         }
       } else {
         final errorData = jsonDecode(response.body);
@@ -266,6 +277,74 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class TeacherDashboard extends StatelessWidget {
+  final String token;
+  const TeacherDashboard({super.key, required this.token});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Teacher Dashboard'),
+        backgroundColor: Colors.blue,
+        foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.logout),
+            onPressed: () {
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (context) => const LoginScreen()),
+              );
+            },
+          )
+        ],
+      ),
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.dashboard, size: 80, color: Colors.blue),
+            const SizedBox(height: 20),
+            const Text(
+              'Welcome, Teacher!',
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 40),
+            ElevatedButton.icon(
+              onPressed: () {
+                // We will build the Create Class screen next
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Create Class coming soon!')),
+                );
+              },
+              icon: const Icon(Icons.add),
+              label: const Text('Create New Class'),
+              style: ElevatedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 15),
+              ),
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton.icon(
+              onPressed: () {
+                // We will build the list of classes next
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('My Classes coming soon!')),
+                );
+              },
+              icon: const Icon(Icons.list),
+              label: const Text('View My Classes'),
+              style: ElevatedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 15),
+              ),
+            ),
+          ],
         ),
       ),
     );

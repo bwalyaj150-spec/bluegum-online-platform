@@ -18,11 +18,18 @@ class LoginRequest(BaseModel):
     email: EmailStr
     password: str
 
+class StudentLoginRequest(BaseModel):
+    student_number: str
+    password: str
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str
     role: str
     message: str
+
+class PasswordChangeRequest(BaseModel):
+    new_password: str
 
 class ClassCreateRequest(BaseModel):
     name: str
@@ -83,6 +90,21 @@ class TopicListResponse(BaseModel):
     class_name: str
     total_topics: int
     topics: list[TopicResponse]
+
+class StartLiveRequest(BaseModel):
+    topic_id: int
+
+class StartLiveResponse(BaseModel):
+    live_code: str
+    message: str
+
+class JoinLiveRequest(BaseModel):
+    live_code: str
+
+class JoinLiveResponse(BaseModel):
+    token: str
+    room_name: str
+    identity: str
 
 class EndLiveRequest(BaseModel):
     live_code: str
