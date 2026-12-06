@@ -1,0 +1,50 @@
+from pydantic import BaseModel, EmailStr
+
+class TeacherRegisterRequest(BaseModel):
+    email: EmailStr
+    password: str
+    full_name: str
+    nrc_number: str
+    teaching_certificate_number: str
+    school_name: str
+
+class UserResponse(BaseModel):
+    id: int
+    email: str
+    role: str
+    message: str
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str
+    role: str
+    message: str
+
+class ClassCreateRequest(BaseModel):
+    name: str
+    subject: str
+    grade: str
+
+class ClassResponse(BaseModel):
+    id: int
+    name: str
+    subject: str
+    grade: str
+    class_code: str
+    message: str
+
+class NewStudentRequest(BaseModel):
+    full_name: str
+    gender: str
+    phone_number: str | None = None
+
+class NewStudentResponse(BaseModel):
+    student_number: str
+    temporary_password: str
+    full_name: str
+    class_name: str
+    message: str
