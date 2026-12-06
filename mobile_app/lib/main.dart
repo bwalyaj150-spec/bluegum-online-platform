@@ -333,9 +333,9 @@ class TeacherDashboard extends StatelessWidget {
             const SizedBox(height: 20),
             ElevatedButton.icon(
               onPressed: () {
-                // We will build the list of classes next
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('My Classes coming soon!')),
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (context) => MyClassesScreen(token: token)),
                 );
               },
               icon: const Icon(Icons.list),
@@ -448,6 +448,80 @@ class _CreateClassScreenState extends State<CreateClassScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class MyClassesScreen extends StatefulWidget {
+  final String token;
+  const MyClassesScreen({super.key, required this.token});
+
+  @override
+  State<MyClassesScreen> createState() => _MyClassesScreenState();
+}
+
+class _MyClassesScreenState extends State<MyClassesScreen> {
+  List<dynamic> _classes = [];
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchClasses();
+  }
+
+  Future<void> _fetchClasses() async {
+    final url = Uri.parse('http://127.0.0.1:8000/teacher/my-classes');
+    try {
+      final response = await http.get(
+        url,
+        headers: {"Authorization": "Bearer ${widget.token}"},
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        setState(() {
+          _classes = data['classes'];
+          _isLoading = false;
+        });
+      } else {
+        setState(() => _isLoading = false);
+      }
+    } catch (e) {
+      setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('My Classes'), backgroundColor: Colors.blue, foregroundColor: Colors.white),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : _classes.isEmpty
+              ? const Center(child: Text('No classes found. Create one!'))
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: _classes.length,
+                  itemBuilder: (context, index) {
+                    final cls = _classes[index];
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: ListTile(
+                        leading: const Icon(Icons.class_, color: Colors.blue, size: 40),
+                        title: Text(cls['name'], style: const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text('Subject: ${cls['subject']} | Grade: ${cls['grade']}\nCode: ${cls['class_code']}'),
+                        isThreeLine: true,
+                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                        onTap: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Class details coming soon!')),
+                          );
+                        },
+                      ),
+                    );
+                  },
+                ),
     );
   }
 }

@@ -232,3 +232,18 @@ def create_topic(
         "notes_content": new_topic.notes_content,
         "message": "Topic created successfully!"
     }
+
+@router.get("/teacher/my-classes")
+def get_teacher_classes(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    if current_user.role != "teacher":
+        raise HTTPException(status_code=403, detail="Only teachers can view their classes")
+
+    classes = db.query(models.Class).filter(models.Class.teacher_id == current_user.id).all()
+    
+    return {
+        "total_classes": len(classes),
+        "classes": classes
+    }
