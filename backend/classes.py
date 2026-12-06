@@ -4,7 +4,12 @@ import random
 import string
 from database import SessionLocal
 import models
-from schemas.user_schema import ClassCreateRequest, ClassResponse, NewStudentRequest, NewStudentResponse
+from schemas.user_schema import (
+    ClassCreateRequest, ClassResponse, 
+    NewStudentRequest, NewStudentResponse, 
+    AddExistingStudentRequest, AddExistingStudentResponse,
+    ClassRegisterResponse
+)
 from auth import get_current_user
 from auth import get_password_hash
 import datetime
@@ -115,4 +120,84 @@ def add_new_student(
         "full_name": new_student.full_name,
         "class_name": class_obj.name,
         "message": "Student registered and added to class successfully!"
+    }
+
+@router.post("/classes/{class_id}/add-existing-student", response_model=AddExistingStudentResponse)
+def add_existing_student(
+    class_id: int,
+    request: AddExistingStudentRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    # 1. Check if the class exists and belongs to the teacher
+    class_obj = db.query(models.Class).filter(models.Class.id == class_id).first()
+    if not class_obj:
+        raise HTTPException(status_code=404, detail="Class not found")
+    if class_obj.teacher_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You can only add students to your own classes")
+
+    # 2. Find the student by Student Number
+    student = db.query(models.StudentProfile).filter(models.StudentProfile.student_number == request.student_number).first()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student Number not found in the system")
+
+    # 3. Check if the student is already enrolled in this class
+    existing_enrolment = db.query(models.ClassEnrolment).filter(
+        models.ClassEnrolment.class_id == class_obj.id,
+        models.ClassEnrolment.student_profile_id == student.id
+    ).first()
+    
+    if existing_enrolment:
+        raise HTTPException(status_code=400, detail="Student is already in this class")
+
+    # 4. Enroll the student
+    new_enrolment = models.ClassEnrolment(
+        class_id=class_obj.id,
+        student_profile_id=student.id
+    )
+    db.add(new_enrolment)
+    db.commit()
+
+    return {
+        "student_number": student.student_number,
+        "full_name": student.full_name,
+        "class_name": class_obj.name,
+        "message": "Existing student added to class successfully!"
+    }
+
+@router.get("/classes/{class_id}/register", response_model=ClassRegisterResponse)
+def view_class_register(
+    class_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    # 1. Check if class exists and belongs to teacher
+    class_obj = db.query(models.Class).filter(models.Class.id == class_id).first()
+    if not class_obj:
+        raise HTTPException(status_code=404, detail="Class not found")
+    if class_obj.teacher_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You can only view your own classes")
+
+    # 2. Query the students enrolled in this class, ordered alphabetically by name
+    enrolments = db.query(models.ClassEnrolment).filter(
+        models.ClassEnrolment.class_id == class_obj.id
+    ).all()
+
+    # 3. Extract and format the student data
+    students_list = []
+    for enrolment in enrolments:
+        student = enrolment.student
+        students_list.append({
+            "student_number": student.student_number,
+            "full_name": student.full_name
+        })
+
+    # Sort alphabetically by full_name
+    students_list.sort(key=lambda x: x["full_name"])
+
+    return {
+        "class_id": class_obj.id,
+        "class_name": class_obj.name,
+        "total_students": len(students_list),
+        "students": students_list
     }

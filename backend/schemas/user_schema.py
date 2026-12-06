@@ -48,3 +48,22 @@ class NewStudentResponse(BaseModel):
     full_name: str
     class_name: str
     message: str
+
+class AddExistingStudentRequest(BaseModel):
+    student_number: str
+
+class AddExistingStudentResponse(BaseModel):
+    student_number: str
+    full_name: str
+    class_name: str
+    message: str
+
+class RegisterStudentInfo(BaseModel):
+    student_number: str
+    full_name: str
+
+class ClassRegisterResponse(BaseModel):
+    class_id: int
+    class_name: str
+    total_students: int
+    students: list[RegisterStudentInfo]
