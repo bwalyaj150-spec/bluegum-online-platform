@@ -8,7 +8,7 @@ from schemas.user_schema import (
     ClassCreateRequest, ClassResponse, 
     NewStudentRequest, NewStudentResponse, 
     AddExistingStudentRequest, AddExistingStudentResponse,
-    ClassRegisterResponse
+    ClassRegisterResponse, TopicCreateRequest, TopicResponse
 )
 from auth import get_current_user
 from auth import get_password_hash
@@ -200,4 +200,35 @@ def view_class_register(
         "class_name": class_obj.name,
         "total_students": len(students_list),
         "students": students_list
+    }
+
+@router.post("/classes/{class_id}/topics", response_model=TopicResponse)
+def create_topic(
+    class_id: int,
+    request: TopicCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    # 1. Check if class exists and belongs to teacher
+    class_obj = db.query(models.Class).filter(models.Class.id == class_id).first()
+    if not class_obj:
+        raise HTTPException(status_code=404, detail="Class not found")
+    if class_obj.teacher_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You can only add topics to your own classes")
+
+    # 2. Create the topic
+    new_topic = models.Topic(
+        class_id=class_obj.id,
+        title=request.title,
+        notes_content=request.notes_content
+    )
+    db.add(new_topic)
+    db.commit()
+    db.refresh(new_topic)
+
+    return {
+        "id": new_topic.id,
+        "title": new_topic.title,
+        "notes_content": new_topic.notes_content,
+        "message": "Topic created successfully!"
     }

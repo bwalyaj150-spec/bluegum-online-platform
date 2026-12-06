@@ -67,3 +67,13 @@ class ClassRegisterResponse(BaseModel):
     class_name: str
     total_students: int
     students: list[RegisterStudentInfo]
+
+class TopicCreateRequest(BaseModel):
+    title: str
+    notes_content: str | None = None
+
+class TopicResponse(BaseModel):
+    id: int
+    title: str
+    notes_content: str | None
+    message: str
