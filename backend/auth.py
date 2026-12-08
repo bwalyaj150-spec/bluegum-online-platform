@@ -4,7 +4,10 @@ from sqlalchemy.orm import Session
 from passlib.context import CryptContext
 from database import SessionLocal
 import models
-from schemas.user_schema import TeacherRegisterRequest, UserResponse, LoginRequest, TokenResponse
+from schemas.user_schema import (
+    TeacherRegisterRequest, UserResponse, LoginRequest, TokenResponse,
+    StudentLoginRequest
+)
 from datetime import datetime, timedelta
 from jose import jwt, JWTError
 import os
@@ -111,4 +114,24 @@ def login(request: LoginRequest, db: Session = Depends(get_db)):
         "token_type": "bearer",
         "role": user.role,
         "message": "Login successful!"
+    }
+
+@router.post("/login/student", response_model=TokenResponse)
+def login_student(request: StudentLoginRequest, db: Session = Depends(get_db)):
+    fake_email = f"{request.student_number}@student.local"
+    user = db.query(models.User).filter(models.User.email == fake_email).first()
+    
+    if not user or not verify_password(request.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect Student Number or password"
+        )
+        
+    access_token = create_access_token(data={"sub": str(user.id), "role": user.role})
+    
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "role": user.role,
+        "message": "Student login successful!"
     }

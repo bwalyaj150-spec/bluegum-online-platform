@@ -43,11 +43,9 @@ class BluegumLogo extends StatelessWidget {
 class _BluegumLogoPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    // Everything below is drawn on a 512 x 512 grid and scaled to fit.
     canvas.scale(size.width / 512, size.height / 512);
     const full = Rect.fromLTWH(0, 0, 512, 512);
 
-    // Rounded blue background
     final bgPaint = Paint()
       ..shader = const LinearGradient(
         begin: Alignment.topLeft,
@@ -59,7 +57,6 @@ class _BluegumLogoPainter extends CustomPainter {
       bgPaint,
     );
 
-    // Gum leaf (tilted 12 degrees around the spine)
     canvas.save();
     canvas.translate(256, 276);
     canvas.rotate(12 * math.pi / 180);
@@ -86,7 +83,6 @@ class _BluegumLogoPainter extends CustomPainter {
     canvas.drawLine(const Offset(256, 268), const Offset(256, 120), ribPaint);
     canvas.restore();
 
-    // Book cover edge
     final basePath = Path()
       ..moveTo(256, 412)
       ..cubicTo(216, 378, 146, 370, 90, 386)
@@ -98,7 +94,6 @@ class _BluegumLogoPainter extends CustomPainter {
       ..close();
     canvas.drawPath(basePath, Paint()..color = const Color(0xFF90CAF9));
 
-    // Left page
     final leftPage = Path()
       ..moveTo(256, 398)
       ..cubicTo(220, 364, 150, 356, 100, 370)
@@ -107,7 +102,6 @@ class _BluegumLogoPainter extends CustomPainter {
       ..close();
     canvas.drawPath(leftPage, Paint()..color = Colors.white);
 
-    // Right page
     final rightPage = Path()
       ..moveTo(256, 398)
       ..cubicTo(292, 364, 362, 356, 412, 370)
@@ -116,7 +110,6 @@ class _BluegumLogoPainter extends CustomPainter {
       ..close();
     canvas.drawPath(rightPage, Paint()..color = const Color(0xFFE3F2FD));
 
-    // Spine
     final spinePaint = Paint()
       ..color = const Color(0x591976D2)
       ..style = PaintingStyle.stroke
@@ -156,12 +149,11 @@ class _LoginScreenState extends State<LoginScreen> {
     final String identifier = _identifierController.text.trim();
     final String password = _passwordController.text.trim();
 
-    // Smart Logic: If it contains an '@', it's a Teacher email. Otherwise, it's a Student Number.
     bool isEmail = identifier.contains('@');
     String endpoint = isEmail ? '/login' : '/login/student';
 
-    // NOTE: If you are using an Android Emulator, change 127.0.0.1 to 10.0.2.2
-    final url = Uri.parse('http://127.0.0.1:8000$endpoint');
+    // Changed 127.0.0.1 to localhost for web browser compatibility
+    final url = Uri.parse('http://localhost:8000$endpoint');
 
     try {
       final Map<String, String> bodyData = isEmail
@@ -192,9 +184,9 @@ class _LoginScreenState extends State<LoginScreen> {
               MaterialPageRoute(builder: (context) => TeacherDashboard(token: token)),
             );
           } else {
-            // We will build the student dashboard later
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Student dashboard coming soon!')),
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (context) => StudentDashboard(token: token)),
             );
           }
         }
@@ -240,7 +232,6 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 40),
 
-              // Single Login Field for Email OR Student Number
               TextField(
                 controller: _identifierController,
                 decoration: const InputDecoration(
@@ -251,7 +242,6 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Password Field
               TextField(
                 controller: _passwordController,
                 obscureText: true,
@@ -263,7 +253,6 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 24),
 
-              // Login Button
               ElevatedButton(
                 onPressed: _isLoading ? null : _login,
                 style: ElevatedButton.styleFrom(
@@ -368,7 +357,8 @@ class _CreateClassScreenState extends State<CreateClassScreen> {
   Future<void> _createClass() async {
     setState(() => _isLoading = true);
 
-    final url = Uri.parse('http://127.0.0.1:8000/classes/create');
+    // Changed 127.0.0.1 to localhost
+    final url = Uri.parse('http://localhost:8000/classes/create');
     
     try {
       final response = await http.post(
@@ -390,7 +380,7 @@ class _CreateClassScreenState extends State<CreateClassScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('Class Created! Code: ${data['class_code']}')),
           );
-          Navigator.pop(context); // Go back to dashboard
+          Navigator.pop(context); 
         }
       } else {
         if (mounted) {
@@ -471,7 +461,8 @@ class _MyClassesScreenState extends State<MyClassesScreen> {
   }
 
   Future<void> _fetchClasses() async {
-    final url = Uri.parse('http://127.0.0.1:8000/teacher/my-classes');
+    // Changed 127.0.0.1 to localhost
+    final url = Uri.parse('http://localhost:8000/teacher/my-classes');
     try {
       final response = await http.get(
         url,
@@ -563,7 +554,8 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
   }
 
   Future<void> _fetchRegister() async {
-    final url = Uri.parse('http://127.0.0.1:8000/classes/${widget.classId}/register');
+    // Changed 127.0.0.1 to localhost
+    final url = Uri.parse('http://localhost:8000/classes/${widget.classId}/register');
     try {
       final response = await http.get(
         url,
@@ -587,7 +579,6 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
   Future<void> _startLiveClass(BuildContext context) async {
     final TextEditingController topicController = TextEditingController();
     
-    // 1. Ask for the Topic Title
     String? topicTitle = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -608,8 +599,8 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
 
     if (topicTitle == null || topicTitle.isEmpty) return;
 
-    // 2. Create the Topic
-    final topicUrl = Uri.parse('http://127.0.0.1:8000/classes/${widget.classId}/topics');
+    // Changed 127.0.0.1 to localhost
+    final topicUrl = Uri.parse('http://localhost:8000/classes/${widget.classId}/topics');
     try {
       final topicResponse = await http.post(
         topicUrl,
@@ -628,8 +619,8 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
       final topicData = jsonDecode(topicResponse.body);
       final int topicId = topicData['id'];
 
-      // 3. Start the Live Session
-      final liveUrl = Uri.parse('http://127.0.0.1:8000/classes/${widget.classId}/start-live');
+      // Changed 127.0.0.1 to localhost
+      final liveUrl = Uri.parse('http://localhost:8000/classes/${widget.classId}/start-live');
       final liveResponse = await http.post(
         liveUrl,
         headers: {
@@ -644,7 +635,6 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
         final String liveCode = liveData['live_code'];
 
         if (mounted) {
-          // Show the Live Code to the teacher
           showDialog(
             context: context,
             barrierDismissible: false,
@@ -662,7 +652,6 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
                 TextButton(
                   onPressed: () {
                     Navigator.pop(context);
-                    // Here we will later add the navigation to the actual audio room
                   }, 
                   child: const Text('END CLASS (Coming Soon)'),
                 ),
@@ -692,7 +681,6 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
       ),
       body: Column(
         children: [
-          // Class Code Header
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(20),
@@ -706,7 +694,6 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
             ),
           ),
           
-          // Student List
           const Padding(
             padding: EdgeInsets.all(16.0),
             child: Text('Student Register', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
@@ -738,6 +725,231 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
         backgroundColor: Colors.red,
         icon: const Icon(Icons.mic, color: Colors.white),
         label: const Text('START LIVE CLASS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+      ),
+    );
+  }
+}
+
+class StudentDashboard extends StatefulWidget {
+  final String token;
+  const StudentDashboard({super.key, required this.token});
+
+  @override
+  State<StudentDashboard> createState() => _StudentDashboardState();
+}
+
+class _StudentDashboardState extends State<StudentDashboard> {
+  List<dynamic> _classes = [];
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchMyClasses();
+  }
+
+  Future<void> _fetchMyClasses() async {
+    // Changed 127.0.0.1 to localhost
+    final url = Uri.parse('http://localhost:8000/student/my-classes');
+    try {
+      final response = await http.get(
+        url,
+        headers: {"Authorization": "Bearer ${widget.token}"},
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        setState(() {
+          _classes = data['classes'];
+          _isLoading = false;
+        });
+      } else {
+        setState(() => _isLoading = false);
+      }
+    } catch (e) {
+      setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Student Dashboard'),
+        backgroundColor: Colors.green,
+        foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.logout),
+            onPressed: () {
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (context) => const LoginScreen()),
+              );
+            },
+          )
+        ],
+      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : _classes.isEmpty
+              ? const Center(child: Text('No classes found. Ask your teacher to add you.'))
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: _classes.length,
+                  itemBuilder: (context, index) {
+                    final cls = _classes[index];
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: ListTile(
+                        leading: const Icon(Icons.book, color: Colors.green, size: 40),
+                        title: Text(cls['name'], style: const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text('Teacher: ${cls['teacher_name']}'),
+                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => StudentClassDetailsScreen(
+                                token: widget.token,
+                                classId: cls['id'],
+                                className: cls['name'],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    );
+                  },
+                ),
+    );
+  }
+}
+
+class StudentClassDetailsScreen extends StatefulWidget {
+  final String token;
+  final int classId;
+  final String className;
+
+  const StudentClassDetailsScreen({
+    super.key, 
+    required this.token, 
+    required this.classId, 
+    required this.className,
+  });
+
+  @override
+  State<StudentClassDetailsScreen> createState() => _StudentClassDetailsScreenState();
+}
+
+class _StudentClassDetailsScreenState extends State<StudentClassDetailsScreen> {
+  final TextEditingController _codeController = TextEditingController();
+  bool _isJoining = false;
+
+  Future<void> _joinLiveClass() async {
+    final code = _codeController.text.trim();
+    if (code.isEmpty) return;
+
+    setState(() => _isJoining = true);
+
+    // Changed 127.0.0.1 to localhost
+    final url = Uri.parse('http://localhost:8000/live/join-room');
+    try {
+      final response = await http.post(
+        url,
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer ${widget.token}",
+        },
+        body: jsonEncode({"live_code": code}),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (mounted) {
+          showDialog(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('🎙️ Joined Live Class!'),
+              content: Text('Welcome, ${data['identity']}!\n\n(In the next step, we will connect the real audio here).'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('OK'),
+                )
+              ],
+            ),
+          );
+        }
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Invalid or expired Live Code.')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Connection error.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isJoining = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.className),
+        backgroundColor: Colors.green,
+        foregroundColor: Colors.white,
+      ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.live_tv, size: 80, color: Colors.green),
+              const SizedBox(height: 20),
+              const Text(
+                'Join Live Class',
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Enter the Live Code shared by your teacher.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey),
+              ),
+              const SizedBox(height: 40),
+              TextField(
+                controller: _codeController,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 24, letterSpacing: 4, fontWeight: FontWeight.bold),
+                decoration: const InputDecoration(
+                  hintText: 'LIVE-1234',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                onPressed: _isJoining ? null : _joinLiveClass,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.green,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 16),
+                ),
+                child: _isJoining 
+                    ? const CircularProgressIndicator(color: Colors.white)
+                    : const Text('JOIN NOW', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
