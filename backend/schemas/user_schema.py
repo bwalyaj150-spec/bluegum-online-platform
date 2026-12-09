@@ -83,7 +83,8 @@ class TopicResponse(BaseModel):
     id: int
     title: str
     notes_content: str | None
-    message: str
+    file_path: str | None
+    message: str | None = None # Optional to prevent validation errors on lists
 
 class TopicListResponse(BaseModel):
     class_id: int

@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 import random
+import re
 import string
+import uuid
 from database import SessionLocal
 import models
 from schemas.user_schema import (
@@ -13,9 +15,15 @@ from schemas.user_schema import (
 )
 from auth import get_current_user
 from auth import get_password_hash
-import datetime
+from student_utils import generate_student_number, generate_temp_password
+
+import os
+import shutil
+from fastapi import File, UploadFile, Form
 
 router = APIRouter()
+
+ALLOWED_UPLOAD_EXTENSIONS = {".pdf", ".doc", ".docx"}
 
 def get_db():
     db = SessionLocal()
@@ -24,10 +32,28 @@ def get_db():
     finally:
         db.close()
 
-def generate_class_code(subject, grade):
+def generate_class_code(db: Session, subject, grade):
     prefix = subject[:2].upper() + grade
-    random_digits = ''.join(random.choices(string.digits, k=4))
-    return f"{prefix}-{random_digits}"
+    for _ in range(50):
+        random_digits = ''.join(random.choices(string.digits, k=4))
+        code = f"{prefix}-{random_digits}"
+        if not db.query(models.Class).filter(models.Class.class_code == code).first():
+            return code
+    # Very unlikely: fall back to longer codes
+    return f"{prefix}-{''.join(random.choices(string.digits, k=8))}"
+
+def generate_live_code(db: Session):
+    for _ in range(50):
+        code = f"LIVE-{random.randint(1000, 9999)}"
+        if not db.query(models.LiveSession).filter(models.LiveSession.live_code == code).first():
+            return code
+    return f"LIVE-{random.randint(100000, 999999)}"
+
+def make_safe_filename(original_name: str) -> str:
+    """Removes spaces/odd characters and adds a unique prefix so files never overwrite each other."""
+    base = os.path.basename(original_name or "file")
+    base = re.sub(r"[^A-Za-z0-9._-]", "_", base)
+    return f"{uuid.uuid4().hex[:8]}_{base}"
 
 @router.post("/classes/create", response_model=ClassResponse)
 def create_class(
@@ -38,7 +64,7 @@ def create_class(
     if current_user.role != "teacher":
         raise HTTPException(status_code=403, detail="Only teachers can create classes.")
 
-    new_code = generate_class_code(request.subject, request.grade)
+    new_code = generate_class_code(db, request.subject, request.grade)
 
     new_class = models.Class(
         name=request.name,
@@ -76,16 +102,12 @@ def add_new_student(
     if class_obj.teacher_id != current_user.id:
         raise HTTPException(status_code=403, detail="You can only add students to your own classes")
 
-    # 3. Generate Sequential Student Number (e.g., STU-2026-000001)
-    current_year = datetime.datetime.now().year
-    student_count = db.query(models.StudentProfile).count() + 1
-    student_number = f"STU-{current_year}-{student_count:06d}"
-
-    # 4. Generate a temporary password
-    temp_password = f"Temp-{student_number[-4:]}"
+    # 3. Generate the next student number and a random temporary password
+    student_number = generate_student_number(db)
+    temp_password = generate_temp_password()
     hashed_password = get_password_hash(temp_password)
 
-    # 5. Create the User account (using Student Number as a fake email for login purposes)
+    # 4. Create the User account (using Student Number as a fake email for login purposes)
     new_user = models.User(
         email=f"{student_number}@student.local",
         password_hash=hashed_password,
@@ -95,7 +117,7 @@ def add_new_student(
     db.commit()
     db.refresh(new_user)
 
-    # 6. Create the Student Profile
+    # 5. Create the Student Profile
     new_student = models.StudentProfile(
         user_id=new_user.id,
         student_number=student_number,
@@ -107,7 +129,7 @@ def add_new_student(
     db.commit()
     db.refresh(new_student)
 
-    # 7. Enroll the student in the class
+    # 6. Enroll the student in the class
     new_enrolment = models.ClassEnrolment(
         class_id=class_obj.id,
         student_profile_id=new_student.id
@@ -137,10 +159,17 @@ def add_existing_student(
     if class_obj.teacher_id != current_user.id:
         raise HTTPException(status_code=403, detail="You can only add students to your own classes")
 
-    # 2. Find the student by Student Number
-    student = db.query(models.StudentProfile).filter(models.StudentProfile.student_number == request.student_number).first()
+    # 2. Find the student by Student Number (only students already in the system)
+    student_number = request.student_number.strip().upper()
+    if not student_number:
+        raise HTTPException(status_code=400, detail="Please enter a Student Number")
+
+    student = db.query(models.StudentProfile).filter(models.StudentProfile.student_number == student_number).first()
     if not student:
-        raise HTTPException(status_code=404, detail="Student Number not found in the system")
+        raise HTTPException(
+            status_code=404,
+            detail="Student not found. Check the Student Number, or use Register New Student first."
+        )
 
     # 3. Check if the student is already enrolled in this class
     existing_enrolment = db.query(models.ClassEnrolment).filter(
@@ -179,7 +208,7 @@ def view_class_register(
     if class_obj.teacher_id != current_user.id:
         raise HTTPException(status_code=403, detail="You can only view your own classes")
 
-    # 2. Query the students enrolled in this class, ordered alphabetically by name
+    # 2. Query the students enrolled in this class
     enrolments = db.query(models.ClassEnrolment).filter(
         models.ClassEnrolment.class_id == class_obj.id
     ).all()
@@ -206,22 +235,41 @@ def view_class_register(
 @router.post("/classes/{class_id}/topics", response_model=TopicResponse)
 def create_topic(
     class_id: int,
-    request: TopicCreateRequest,
+    title: str = Form(...),
+    notes_content: str = Form(None),
+    file: UploadFile = File(None),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-    # 1. Check if class exists and belongs to teacher
+    # 1. Check if class belongs to teacher
     class_obj = db.query(models.Class).filter(models.Class.id == class_id).first()
-    if not class_obj:
-        raise HTTPException(status_code=404, detail="Class not found")
-    if class_obj.teacher_id != current_user.id:
-        raise HTTPException(status_code=403, detail="You can only add topics to your own classes")
+    if not class_obj or class_obj.teacher_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized")
 
-    # 2. Create the topic
+    # 2. Handle the file upload
+    file_path = None
+    if file and file.filename:
+        extension = os.path.splitext(file.filename)[1].lower()
+        if extension not in ALLOWED_UPLOAD_EXTENSIONS:
+            raise HTTPException(status_code=400, detail="Only PDF, DOC and DOCX files are allowed")
+
+        os.makedirs("uploads", exist_ok=True)
+        safe_name = make_safe_filename(file.filename)
+        file_location = f"uploads/{safe_name}"
+
+        # Save the file to the server
+        with open(file_location, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+
+        # Save the file path to the database
+        file_path = file_location
+
+    # 3. Create the topic
     new_topic = models.Topic(
         class_id=class_obj.id,
-        title=request.title,
-        notes_content=request.notes_content
+        title=title,
+        notes_content=notes_content,
+        file_path=file_path
     )
     db.add(new_topic)
     db.commit()
@@ -231,6 +279,7 @@ def create_topic(
         "id": new_topic.id,
         "title": new_topic.title,
         "notes_content": new_topic.notes_content,
+        "file_path": new_topic.file_path,
         "message": "Topic created successfully!"
     }
 
@@ -260,7 +309,7 @@ def start_live_session(
     if not class_obj or class_obj.teacher_id != current_user.id:
         raise HTTPException(status_code=403, detail="Not authorized to start this class")
 
-    live_code = f"LIVE-{random.randint(1000, 9999)}"
+    live_code = generate_live_code(db)
 
     new_session = models.LiveSession(
         class_id=class_obj.id,

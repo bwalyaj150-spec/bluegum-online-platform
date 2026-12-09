@@ -1,28 +1,39 @@
 import os
 from dotenv import load_dotenv
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from database import engine, Base
 import models
+from migrations import run_migrations
 from auth import router as auth_router
 from classes import router as classes_router
 from students import router as students_router
 from live import router as live_router
 
+# --- DATABASE INITIALIZATION ---
+# create_all ensures tables exist without deleting existing data
 models.Base.metadata.create_all(bind=engine)
+# adds the new teacher columns to an existing database (safe to run every time)
+run_migrations(engine)
+# -------------------------------
 
 app = FastAPI()
 
-# --- CORS MIDDLEWARE (ALLOWS FLUTTER WEB TO TALK TO BACKEND) ---
+# Allow Flutter to talk to FastAPI
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"], # In production, change this to your actual app domain
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-# ---------------------------------------------------------------
 
+# Serve the uploaded PDF files so students can download them
+os.makedirs("uploads", exist_ok=True)
+app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+
+# Include all the routers
 app.include_router(auth_router)
 app.include_router(classes_router)
 app.include_router(students_router)

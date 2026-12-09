@@ -34,10 +34,12 @@ class TeacherProfile(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), unique=True, nullable=False)
     full_name = Column(String, nullable=False)
+    phone_number = Column(String, nullable=True)                 # NEW
     nrc_number = Column(String, unique=True, nullable=False)
     teaching_certificate_number = Column(String, unique=True, nullable=False)
     school_name = Column(String, nullable=False)
-    is_verified = Column(Boolean, default=False) # Admin must set this to True
+    is_verified = Column(Boolean, default=False)                 # Used later by the admin part
+    approval_status = Column(String, default="pending")          # NEW: 'pending', 'approved', 'rejected'
 
     user = relationship("User", back_populates="teacher_profile")
 
@@ -71,6 +73,7 @@ class Topic(Base):
     class_id = Column(Integer, ForeignKey("classes.id"), nullable=False)
     title = Column(String, nullable=False)
     notes_content = Column(String, nullable=True)
+    file_path = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     # Relationships
