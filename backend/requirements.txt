@@ -10,3 +10,4 @@ python-multipart
 livekit-api
 pydantic[email]
 psycopg[binary]
+pymupdf
