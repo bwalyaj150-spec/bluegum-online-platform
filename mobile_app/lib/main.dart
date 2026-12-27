@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'trust_certs.dart';
 
 const String kLiveKitUrl = 'wss://educational-platform-9f8clzva.livekit.cloud';
 
@@ -14,15 +16,12 @@ const String kLiveKitUrl = 'wss://educational-platform-9f8clzva.livekit.cloud';
 /// Change this if your backend uses a different path.
 const String kRegisterStudentPath = '/students/register';
 
-/// Backend address. Web/desktop use localhost, Android emulator uses 10.0.2.2.
-/// For a REAL phone, replace with your computer's LAN IP, e.g. 'http://192.168.1.10:8000'
 String get kApiBase {
-  if (kIsWeb) return 'http://localhost:8000';
-  if (defaultTargetPlatform == TargetPlatform.android) return 'http://10.0.2.2:8000';
-  return 'http://localhost:8000';
+  return 'https://bluegum-api.onrender.com';
 }
 
 void main() {
+  installBundledCertificates();
   runApp(const EducationalApp());
 }
 
@@ -153,6 +152,19 @@ Future<void> confirmAndLogout(BuildContext context) async {
   }
 }
 
+// --- NETWORK ERROR HELPER ---
+String describeNetworkError(Object e) {
+  if (e is TimeoutException) {
+    return 'The server is taking too long to answer. It may be waking up. '
+        'Please wait a minute and try again.';
+  }
+  if (e is FormatException) {
+    return 'The server sent an unexpected reply. Please wait a minute and try again.';
+  }
+  return 'Could not reach the server. Check your internet connection and try again.\n'
+      '(${e.runtimeType}: $e)';
+}
+
 // --- LOGIN ---
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -180,14 +192,25 @@ class _LoginScreenState extends State<LoginScreen> {
     final endpoint = isEmail ? '/login' : '/login/student';
     final url = Uri.parse('$kApiBase$endpoint');
 
-    try {
-      final response = await http.post(
-        url,
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode(isEmail
-            ? {"email": identifier, "password": password}
-            : {"student_number": identifier, "password": password}),
+    void showMessage(String message) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message), duration: const Duration(seconds: 8)),
       );
+    }
+
+    try {
+      // A sleeping free server can take about a minute to wake up, so wait up to 90 seconds.
+      final response = await http
+          .post(
+            url,
+            headers: {"Content-Type": "application/json"},
+            body: jsonEncode(isEmail
+                ? {"email": identifier, "password": password}
+                : {"student_number": identifier, "password": password}),
+          )
+          .timeout(const Duration(seconds: 90));
+
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         if (mounted) {
@@ -201,21 +224,24 @@ class _LoginScreenState extends State<LoginScreen> {
           );
         }
       } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('${jsonDecode(response.body)['detail']}')));
+        String message;
+        try {
+          final body = jsonDecode(response.body);
+          message = (body is Map && body['detail'] != null)
+              ? '${body['detail']}'
+              : 'Login failed (code ${response.statusCode}).';
+        } catch (_) {
+          message = 'The server is starting up or busy (code ${response.statusCode}). '
+              'Please wait a minute and try again.';
         }
+        showMessage(message);
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Connection error.')));
-      }
+      showMessage(describeNetworkError(e));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -260,6 +286,15 @@ class _LoginScreenState extends State<LoginScreen> {
                     MaterialPageRoute(builder: (context) => const TeacherSignupScreen())),
                 child: const Text('New teacher? Register here'),
               ),
+              if (_isLoading)
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text(
+                    'Connecting to the server... the first login can take up to a minute.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.black54),
+                  ),
+                ),
             ],
           ),
         ),
@@ -625,7 +660,7 @@ class _RegisterStudentScreenState extends State<RegisterStudentScreen> {
                     prefixIcon: Icon(Icons.person))),
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
-              value: _gender,
+              initialValue: _gender,
               decoration: const InputDecoration(
                   labelText: 'Gender',
                   border: OutlineInputBorder(),
@@ -887,7 +922,7 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
     }
   }
 
-  Future<void> _joinTeacherRoom(String liveCode) async {
+  Future<void> _joinTeacherRoom(String liveCode, String? slideFile) async {
     try {
       final tokenResponse = await http.post(
         Uri.parse('$kApiBase/live/join-room'),
@@ -908,6 +943,9 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
               roomName: tokenData['room_name'],
               identity: tokenData['identity'],
               isTeacher: true,
+              classId: widget.classId,
+              apiToken: widget.token,
+              initialSlideFile: slideFile,
             ),
           ),
         );
@@ -925,23 +963,55 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
 
   Future<void> _startLiveClass() async {
     final topicController = TextEditingController();
-    final String? topicTitle = await showDialog<String>(
+    PlatformFile? pickedPdf;
+
+    final bool? start = await showDialog<bool>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Start Live Class'),
-        content: TextField(
-            controller: topicController,
-            decoration: const InputDecoration(labelText: 'Enter Topic')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('Cancel')),
-          ElevatedButton(
-              onPressed: () => Navigator.pop(dialogCtx, topicController.text.trim()),
-              child: const Text('Start')),
-        ],
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          title: const Text('Start Live Class'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                  controller: topicController,
+                  decoration: const InputDecoration(labelText: 'Enter Topic')),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final List<PlatformFile> files = await FilePicker.pickFiles(
+                    type: FileType.custom,
+                    allowedExtensions: ['pdf'],
+                  );
+                  if (files.isNotEmpty) {
+                    setDialogState(() => pickedPdf = files.first);
+                  }
+                },
+                icon: const Icon(Icons.slideshow),
+                label: const Text('Attach PDF slides (optional)'),
+              ),
+              if (pickedPdf != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(pickedPdf!.name, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogCtx, false),
+                child: const Text('Cancel')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(dialogCtx, true),
+                child: const Text('Start')),
+          ],
+        ),
       ),
     );
 
-    if (topicTitle == null || topicTitle.isEmpty) return;
+    final topicTitle = topicController.text.trim();
+    if (start != true || topicTitle.isEmpty) return;
 
     try {
       final request = http.MultipartRequest(
@@ -949,6 +1019,11 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
       request.headers['Authorization'] = 'Bearer ${widget.token}';
       request.fields['title'] = topicTitle;
       request.fields['notes_content'] = 'Live session notes';
+      if (pickedPdf != null) {
+        final pdfBytes = await pickedPdf!.readAsBytes();
+        request.files.add(
+            http.MultipartFile.fromBytes('file', pdfBytes, filename: pickedPdf!.name));
+      }
       final streamedResponse = await request.send();
       final topicResponse = await http.Response.fromStream(streamedResponse);
 
@@ -960,7 +1035,15 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
         return;
       }
 
-      final int topicId = jsonDecode(topicResponse.body)['id'];
+      final topicData = jsonDecode(topicResponse.body);
+      final int topicId = topicData['id'];
+
+      // The saved PDF's file name (used to show the slides in the live room)
+      String? slideFile;
+      final savedPath = topicData['file_path'];
+      if (savedPath is String && savedPath.isNotEmpty) {
+        slideFile = savedPath.replaceAll('\\', '/').split('/').last;
+      }
 
       final liveResponse = await http.post(
         Uri.parse('$kApiBase/classes/${widget.classId}/start-live'),
@@ -992,7 +1075,7 @@ class _TeacherClassDetailsScreenState extends State<TeacherClassDetailsScreen> {
               TextButton(
                 onPressed: () {
                   Navigator.pop(dialogCtx);
-                  _joinTeacherRoom(liveCode);
+                  _joinTeacherRoom(liveCode, slideFile);
                 },
                 child: const Text('JOIN AUDIO ROOM'),
               ),
@@ -1168,12 +1251,13 @@ class _UploadNotesScreenState extends State<UploadNotesScreen> {
   }
 
   Future<void> _pickFile() async {
-    final FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final List<PlatformFile> files = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['pdf', 'doc', 'docx'],
-      withData: true,
     );
-    if (result != null) setState(() => _pickedFile = result.files.first);
+    if (files.isNotEmpty) {
+      setState(() => _pickedFile = files.first);
+    }
   }
 
   Future<void> _uploadNotes() async {
@@ -1181,17 +1265,25 @@ class _UploadNotesScreenState extends State<UploadNotesScreen> {
     setState(() => _isLoading = true);
 
     final request = http.MultipartRequest(
-        'POST', Uri.parse('$kApiBase/classes/${widget.classId}/topics'));
+      'POST',
+      Uri.parse('$kApiBase/classes/${widget.classId}/topics'),
+    );
     request.headers['Authorization'] = 'Bearer ${widget.token}';
     request.fields['title'] = _titleController.text.trim();
     request.fields['notes_content'] = _notesController.text.trim();
 
-    if (_pickedFile != null && _pickedFile!.bytes != null) {
-      request.files.add(http.MultipartFile.fromBytes('file', _pickedFile!.bytes!,
-          filename: _pickedFile!.name));
-    }
-
     try {
+      if (_pickedFile != null) {
+        final bytes = await _pickedFile!.readAsBytes();
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'file',
+            bytes,
+            filename: _pickedFile!.name,
+          ),
+        );
+      }
+
       final response = await request.send();
       if (response.statusCode == 200) {
         if (mounted) {
@@ -1207,7 +1299,8 @@ class _UploadNotesScreenState extends State<UploadNotesScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Error.')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Error.')));
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -1593,12 +1686,19 @@ class LiveAudioRoom extends StatefulWidget {
   final String roomName;
   final String identity;
   final bool isTeacher;
+  // Teacher only (used for choosing / uploading slides)
+  final int? classId;
+  final String? apiToken;
+  final String? initialSlideFile;
   const LiveAudioRoom(
       {super.key,
       required this.token,
       required this.roomName,
       required this.identity,
-      required this.isTeacher});
+      required this.isTeacher,
+      this.classId,
+      this.apiToken,
+      this.initialSlideFile});
   @override
   State<LiveAudioRoom> createState() => _LiveAudioRoomState();
 }
@@ -1610,6 +1710,20 @@ class _LiveAudioRoomState extends State<LiveAudioRoom> {
   bool _isMuted = true;
   String? _error;
 
+  // ---- Slides: the teacher shares a PDF, students follow ----
+  String? _slideFile;
+  String? _slideError;
+  int _pageCount = 0;
+  List<double> _ratios = [];
+  bool _loadingInfo = false;
+  int _teacherPage = 1; // the page the teacher is on
+  int _viewPage = 1; // the page shown on this device
+  bool _following = true; // students: follow the teacher's page
+  Offset? _pointer; // pointer position, 0..1 of the slide
+  DateTime _lastPointerSent = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _hidePointerTimer;
+  Timer? _pointerExpiry;
+
   @override
   void initState() {
     super.initState();
@@ -1617,12 +1731,20 @@ class _LiveAudioRoomState extends State<LiveAudioRoom> {
     _events = _room.createListener()
       ..on<lk.RoomDisconnectedEvent>((_) {
         if (mounted) setState(() => _isConnected = false);
-      });
+      })
+      ..on<lk.DataReceivedEvent>(_onData)
+      ..on<lk.ParticipantConnectedEvent>(_onParticipantConnected);
     _connectToRoom();
   }
 
   void _onRoomUpdate() {
     if (mounted) setState(() {});
+  }
+
+  void _snack(String message) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    }
   }
 
   Future<void> _connectToRoom() async {
@@ -1644,8 +1766,16 @@ class _LiveAudioRoomState extends State<LiveAudioRoom> {
       if (!mounted) return;
       setState(() => _isConnected = true);
 
-      // Teacher starts with the microphone ON.
-      if (widget.isTeacher) await _setMic(true);
+      if (widget.isTeacher) {
+        // Teacher starts with the microphone ON.
+        await _setMic(true);
+        if (widget.initialSlideFile != null) {
+          await _showDocument(widget.initialSlideFile!);
+        }
+      } else {
+        // Students ask the teacher which slide is showing.
+        _requestSlideState();
+      }
     } catch (e) {
       if (mounted) setState(() => _error = 'Failed to connect: $e');
     }
@@ -1656,11 +1786,7 @@ class _LiveAudioRoomState extends State<LiveAudioRoom> {
       await _room.localParticipant?.setMicrophoneEnabled(enable);
       if (mounted) setState(() => _isMuted = !enable);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(
-                'Microphone error: $e. Check microphone permission and that a mic is connected.')));
-      }
+      _snack('Microphone error: $e. Check microphone permission and that a mic is connected.');
     }
   }
 
@@ -1671,13 +1797,570 @@ class _LiveAudioRoomState extends State<LiveAudioRoom> {
     await _setMic(_isMuted);
   }
 
+  // ------------------------------------------------------------------
+  // Sending and receiving slide messages (tiny messages over LiveKit)
+  // ------------------------------------------------------------------
+  Future<void> _send(Map<String, dynamic> message, {bool reliable = true}) async {
+    try {
+      await _room.localParticipant
+          ?.publishData(utf8.encode(jsonEncode(message)), reliable: reliable);
+    } catch (_) {}
+  }
+
+  int _asInt(dynamic value, [int fallback = 1]) => value is num ? value.toInt() : fallback;
+
+  void _requestSlideState() {
+    _send({'t': 'req'});
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted && _slideFile == null) _send({'t': 'req'});
+    });
+    Future.delayed(const Duration(seconds: 5), () {
+      if (mounted && _slideFile == null) _send({'t': 'req'});
+    });
+  }
+
+  void _broadcastDoc() {
+    if (_slideFile == null) return;
+    _send({'t': 'doc', 'file': _slideFile, 'page': _teacherPage});
+  }
+
+  void _onParticipantConnected(lk.ParticipantConnectedEvent event) {
+    // A student just joined: tell them which slide is showing.
+    if (widget.isTeacher && _slideFile != null) {
+      Future.delayed(const Duration(seconds: 1), _broadcastDoc);
+    }
+  }
+
+  void _onData(lk.DataReceivedEvent event) {
+    if (!mounted) return;
+
+    Map<String, dynamic> message;
+    try {
+      final decoded = jsonDecode(utf8.decode(event.data));
+      if (decoded is! Map<String, dynamic>) return;
+      message = decoded;
+    } catch (_) {
+      return;
+    }
+    final type = message['t'];
+
+    if (widget.isTeacher) {
+      // The teacher only answers "which slide?" questions.
+      if (type == 'req') _broadcastDoc();
+      return;
+    }
+
+    // Students only obey the teacher.
+    final sender = event.participant?.identity ?? '';
+    if (!sender.startsWith('Teacher')) return;
+
+    if (type == 'doc') {
+      final file = message['file']?.toString();
+      if (file == null || file.isEmpty) return;
+      final page = _asInt(message['page']);
+      final changed = file != _slideFile;
+      setState(() {
+        _slideFile = file;
+        _teacherPage = page;
+        if (changed) {
+          _following = true;
+          _pointer = null;
+          _slideError = null;
+        }
+        if (_following) _viewPage = page;
+      });
+      if (changed) _loadSlideInfo(file);
+    } else if (type == 'page') {
+      final page = _asInt(message['page']);
+      setState(() {
+        _teacherPage = page;
+        if (_following) _viewPage = page;
+        _pointer = null;
+      });
+      _prefetch(page + 1);
+    } else if (type == 'ptr') {
+      if (message['on'] == false) {
+        setState(() => _pointer = null);
+        return;
+      }
+      final x = message['x'];
+      final y = message['y'];
+      if (x is num && y is num) {
+        setState(() => _pointer = Offset(
+            math.min(1.0, math.max(0.0, x.toDouble())),
+            math.min(1.0, math.max(0.0, y.toDouble()))));
+        // Hide the dot if no update arrives for a moment.
+        _pointerExpiry?.cancel();
+        _pointerExpiry = Timer(const Duration(seconds: 3), () {
+          if (mounted) setState(() => _pointer = null);
+        });
+      }
+    } else if (type == 'stop') {
+      setState(() {
+        _slideFile = null;
+        _pointer = null;
+        _slideError = null;
+      });
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Slides
+  // ------------------------------------------------------------------
+  String _pageUrl(String file, int page) =>
+      '$kApiBase/slides/${Uri.encodeComponent(file)}/page/$page';
+
+  Future<void> _loadSlideInfo(String file) async {
+    if (mounted) {
+      setState(() {
+        _loadingInfo = true;
+        _pageCount = 0;
+        _ratios = [];
+        _slideError = null;
+      });
+    }
+    try {
+      final response =
+          await http.get(Uri.parse('$kApiBase/slides/${Uri.encodeComponent(file)}/info'));
+      if (!mounted || file != _slideFile) return;
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final ratios = (data['sizes'] as List).map<double>((size) {
+          final w = (size[0] as num).toDouble();
+          final h = (size[1] as num).toDouble();
+          return h <= 0 ? 1.0 : w / h;
+        }).toList();
+        setState(() {
+          _pageCount = _asInt(data['pages'], 0);
+          _ratios = ratios;
+          _loadingInfo = false;
+          if (_viewPage > _pageCount && _pageCount > 0) _viewPage = _pageCount;
+        });
+        _prefetch(_viewPage + 1);
+      } else {
+        setState(() {
+          _loadingInfo = false;
+          _slideError = 'Could not load the slides.';
+        });
+      }
+    } catch (e) {
+      if (mounted && file == _slideFile) {
+        setState(() {
+          _loadingInfo = false;
+          _slideError = 'Could not load the slides (connection error).';
+        });
+      }
+    }
+  }
+
+  void _prefetch(int page) {
+    final file = _slideFile;
+    if (!mounted || file == null || page < 1 || page > _pageCount) return;
+    precacheImage(NetworkImage(_pageUrl(file, page)), context).catchError((_) {});
+  }
+
+  // Teacher: start showing a PDF to everyone
+  Future<void> _showDocument(String file) async {
+    setState(() {
+      _slideFile = file;
+      _teacherPage = 1;
+      _viewPage = 1;
+      _pointer = null;
+      _slideError = null;
+    });
+    _send({'t': 'doc', 'file': file, 'page': 1});
+    await _loadSlideInfo(file);
+  }
+
+  // Teacher: stop showing slides
+  void _stopSlides() {
+    setState(() {
+      _slideFile = null;
+      _pointer = null;
+      _slideError = null;
+    });
+    _send({'t': 'stop'});
+  }
+
+  void _goToPage(int page) {
+    if (_pageCount == 0) return;
+    final p = math.min(math.max(page, 1), _pageCount);
+    if (widget.isTeacher) {
+      setState(() {
+        _teacherPage = p;
+        _viewPage = p;
+        _pointer = null;
+      });
+      _send({'t': 'page', 'page': p});
+    } else {
+      setState(() {
+        _viewPage = p;
+        _following = (p == _teacherPage);
+      });
+    }
+    _prefetch(p + 1);
+  }
+
+  void _backToTeacher() {
+    setState(() {
+      _following = true;
+      _viewPage = _teacherPage;
+    });
+  }
+
+  // Teacher: pointer ("laser dot") shown to everyone
+  void _sendPointer(Offset local, Size size) {
+    if (!widget.isTeacher || size.width <= 0 || size.height <= 0) return;
+    final x = math.min(1.0, math.max(0.0, local.dx / size.width));
+    final y = math.min(1.0, math.max(0.0, local.dy / size.height));
+    _hidePointerTimer?.cancel();
+    setState(() => _pointer = Offset(x, y));
+
+    final now = DateTime.now();
+    if (now.difference(_lastPointerSent).inMilliseconds >= 100) {
+      _lastPointerSent = now;
+      _send({
+        't': 'ptr',
+        'x': double.parse(x.toStringAsFixed(4)),
+        'y': double.parse(y.toStringAsFixed(4)),
+      }, reliable: false);
+    }
+  }
+
+  void _hidePointer({bool immediately = false}) {
+    _hidePointerTimer?.cancel();
+    void hide() {
+      if (!mounted) return;
+      setState(() => _pointer = null);
+      _send({'t': 'ptr', 'on': false});
+    }
+
+    if (immediately) {
+      hide();
+    } else {
+      _hidePointerTimer = Timer(const Duration(milliseconds: 1500), hide);
+    }
+  }
+
+  // Teacher: choose one of the PDFs already uploaded to this class
+  Future<void> _openSlidePicker() async {
+    final classId = widget.classId;
+    final apiToken = widget.apiToken;
+    if (classId == null || apiToken == null) {
+      _snack('Slides are not available here.');
+      return;
+    }
+
+    List<dynamic> docs = [];
+    String? loadError;
+    try {
+      final response = await http.get(
+          Uri.parse('$kApiBase/classes/$classId/documents'),
+          headers: {"Authorization": "Bearer $apiToken"});
+      if (response.statusCode == 200) {
+        docs = jsonDecode(response.body)['documents'];
+      } else {
+        loadError = 'Could not load your PDFs (${response.statusCode}).';
+      }
+    } catch (_) {
+      loadError = 'Connection error.';
+    }
+    if (!mounted) return;
+
+    await showModalBottomSheet(
+      context: context,
+      builder: (sheetCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+                title: Text('Choose slides', style: TextStyle(fontWeight: FontWeight.bold))),
+            if (loadError != null)
+              Padding(padding: const EdgeInsets.all(16), child: Text(loadError)),
+            if (loadError == null && docs.isEmpty)
+              const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('No PDFs have been uploaded for this class yet.')),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final d in docs)
+                    ListTile(
+                      leading: const Icon(Icons.picture_as_pdf, color: Colors.red),
+                      title: Text('${d['title']}'),
+                      subtitle: Text('${d['file']}', overflow: TextOverflow.ellipsis),
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        _showDocument('${d['file']}');
+                      },
+                    ),
+                ],
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.upload_file),
+              title: const Text('Upload a new PDF'),
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                _uploadNewPdf();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _uploadNewPdf() async {
+    final classId = widget.classId;
+    final apiToken = widget.apiToken;
+    if (classId == null || apiToken == null) return;
+
+    final List<PlatformFile> files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf'],
+    );
+    if (files.isEmpty) return;
+    final picked = files.first;
+
+    try {
+      final pdfBytes = await picked.readAsBytes();
+      final title = picked.name.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '');
+      final request =
+          http.MultipartRequest('POST', Uri.parse('$kApiBase/classes/$classId/topics'));
+      request.headers['Authorization'] = 'Bearer $apiToken';
+      request.fields['title'] = title;
+      request.fields['notes_content'] = 'Slides shared in a live class';
+      request.files.add(
+          http.MultipartFile.fromBytes('file', pdfBytes, filename: picked.name));
+      final streamed = await request.send();
+      final response = await http.Response.fromStream(streamed);
+      if (!mounted) return;
+      if (response.statusCode == 200) {
+        final savedPath = jsonDecode(response.body)['file_path'];
+        if (savedPath is String && savedPath.isNotEmpty) {
+          await _showDocument(savedPath.replaceAll('\\', '/').split('/').last);
+          return;
+        }
+      }
+      _snack('Could not upload the PDF.');
+    } catch (e) {
+      _snack('Connection error while uploading.');
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Screen
+  // ------------------------------------------------------------------
   @override
   void dispose() {
+    _hidePointerTimer?.cancel();
+    _pointerExpiry?.cancel();
     _events?.dispose();
     _room.removeListener(_onRoomUpdate);
     _room.disconnect();
     _room.dispose();
     super.dispose();
+  }
+
+  Widget _micButton({required double iconSize, required double padding}) {
+    return ElevatedButton(
+      onPressed: _isConnected ? _toggleMic : null,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: _isMuted ? Colors.red : Colors.green,
+        padding: EdgeInsets.all(padding),
+        shape: const CircleBorder(),
+      ),
+      child: Icon(_isMuted ? Icons.mic_off : Icons.mic, color: Colors.white, size: iconSize),
+    );
+  }
+
+  Widget _pointerDot() {
+    return IgnorePointer(
+      child: Container(
+        width: 24,
+        height: 24,
+        decoration: BoxDecoration(
+          color: const Color(0x99FF1744),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 2),
+          boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 6)],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSlideViewer() {
+    final file = _slideFile;
+    if (file == null) return const SizedBox.shrink();
+
+    if (_slideError != null) {
+      return Center(
+          child: Text(_slideError!,
+              textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)));
+    }
+    if (_loadingInfo || _pageCount == 0) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final index = math.min(math.max(_viewPage - 1, 0), _ratios.length - 1);
+    final ratio = (index >= 0 && _ratios[index] > 0) ? _ratios[index] : 4 / 3;
+    final url = _pageUrl(file, _viewPage);
+    final showPointer = _pointer != null && _viewPage == _teacherPage;
+
+    return Center(
+      child: AspectRatio(
+        aspectRatio: ratio,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final size = constraints.biggest;
+            Widget slide = Stack(
+              fit: StackFit.expand,
+              children: [
+                Container(color: Colors.white),
+                Image.network(
+                  url,
+                  fit: BoxFit.fill,
+                  gaplessPlayback: true,
+                  loadingBuilder: (context, child, progress) => progress == null
+                      ? child
+                      : const Center(child: CircularProgressIndicator()),
+                  errorBuilder: (context, error, stack) => const Center(
+                      child: Text('Could not load this page',
+                          style: TextStyle(color: Colors.black54))),
+                ),
+                if (showPointer)
+                  Positioned(
+                    left: _pointer!.dx * size.width - 12,
+                    top: _pointer!.dy * size.height - 12,
+                    child: _pointerDot(),
+                  ),
+              ],
+            );
+
+            if (widget.isTeacher) {
+              slide = MouseRegion(
+                onHover: (event) => _sendPointer(event.localPosition, size),
+                onExit: (_) => _hidePointer(immediately: true),
+                child: GestureDetector(
+                  onPanDown: (d) => _sendPointer(d.localPosition, size),
+                  onPanUpdate: (d) => _sendPointer(d.localPosition, size),
+                  onPanEnd: (_) => _hidePointer(),
+                  onPanCancel: () => _hidePointer(),
+                  child: slide,
+                ),
+              );
+            }
+            return slide;
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _participantStrip(List<lk.Participant> participants) {
+    return SizedBox(
+      height: 52,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        itemCount: participants.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final p = participants[index];
+          final isTeacher = p.identity.startsWith('Teacher');
+          final muted = p.isMuted;
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+                color: Colors.grey[800], borderRadius: BorderRadius.circular(20)),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(isTeacher ? Icons.person : Icons.school,
+                    size: 16,
+                    color: isTeacher ? Colors.lightBlueAccent : Colors.lightGreenAccent),
+                const SizedBox(width: 6),
+                Text(p.identity, style: const TextStyle(color: Colors.white, fontSize: 13)),
+                const SizedBox(width: 6),
+                Icon(muted ? Icons.mic_off : Icons.mic,
+                    size: 16, color: muted ? Colors.red : Colors.green),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildControls() {
+    final hasSlides = _slideFile != null;
+
+    if (!hasSlides) {
+      return Padding(
+        padding: const EdgeInsets.all(24.0),
+        child: Column(
+          children: [
+            if (widget.isTeacher)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: OutlinedButton.icon(
+                  onPressed: _isConnected ? _openSlidePicker : null,
+                  style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.white54)),
+                  icon: const Icon(Icons.slideshow, color: Colors.white),
+                  label: const Text('Show slides', style: TextStyle(color: Colors.white)),
+                ),
+              ),
+            _micButton(iconSize: 40, padding: 20),
+            const SizedBox(height: 10),
+            Text(_isMuted ? 'Muted' : 'Unmuted',
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      color: Colors.black26,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.chevron_left),
+            color: Colors.white,
+            disabledColor: Colors.white24,
+            onPressed: _viewPage > 1 ? () => _goToPage(_viewPage - 1) : null,
+          ),
+          Text('$_viewPage / ${_pageCount == 0 ? '-' : _pageCount}',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          IconButton(
+            icon: const Icon(Icons.chevron_right),
+            color: Colors.white,
+            disabledColor: Colors.white24,
+            onPressed: _viewPage < _pageCount ? () => _goToPage(_viewPage + 1) : null,
+          ),
+          if (!widget.isTeacher && !_following)
+            TextButton(onPressed: _backToTeacher, child: const Text('Back to teacher')),
+          const Spacer(),
+          if (widget.isTeacher) ...[
+            IconButton(
+              icon: const Icon(Icons.slideshow),
+              color: Colors.white,
+              tooltip: 'Change slides',
+              onPressed: _openSlidePicker,
+            ),
+            IconButton(
+              icon: const Icon(Icons.close),
+              color: Colors.white,
+              tooltip: 'Stop showing slides',
+              onPressed: _stopSlides,
+            ),
+          ],
+          _micButton(iconSize: 28, padding: 12),
+        ],
+      ),
+    );
   }
 
   @override
@@ -1686,6 +2369,7 @@ class _LiveAudioRoomState extends State<LiveAudioRoom> {
       if (_room.localParticipant != null) _room.localParticipant!,
       ..._room.remoteParticipants.values,
     ];
+    final hasSlides = _slideFile != null;
 
     return Scaffold(
       backgroundColor: Colors.grey[900],
@@ -1697,7 +2381,7 @@ class _LiveAudioRoomState extends State<LiveAudioRoom> {
         children: [
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.all(hasSlides ? 8 : 16),
             color: Colors.black26,
             child: Column(
               children: [
@@ -1730,52 +2414,46 @@ class _LiveAudioRoomState extends State<LiveAudioRoom> {
               ],
             ),
           ),
-          Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: participants.length,
-              itemBuilder: (context, index) {
-                final p = participants[index];
-                final isTeacher = p.identity.startsWith('Teacher');
-                final muted = p.isMuted;
-                return Card(
-                  color: Colors.grey[800],
-                  margin: const EdgeInsets.only(bottom: 10),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: isTeacher ? Colors.blue : Colors.green,
-                      child: Icon(isTeacher ? Icons.person : Icons.school, color: Colors.white),
+          if (hasSlides)
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                color: Colors.black,
+                padding: const EdgeInsets.all(8),
+                child: _buildSlideViewer(),
+              ),
+            ),
+          if (hasSlides)
+            _participantStrip(participants)
+          else
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.all(16),
+                itemCount: participants.length,
+                itemBuilder: (context, index) {
+                  final p = participants[index];
+                  final isTeacher = p.identity.startsWith('Teacher');
+                  final muted = p.isMuted;
+                  return Card(
+                    color: Colors.grey[800],
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: isTeacher ? Colors.blue : Colors.green,
+                        child: Icon(isTeacher ? Icons.person : Icons.school,
+                            color: Colors.white),
+                      ),
+                      title: Text(p.identity,
+                          style: const TextStyle(
+                              color: Colors.white, fontWeight: FontWeight.bold)),
+                      trailing: Icon(muted ? Icons.mic_off : Icons.mic,
+                          color: muted ? Colors.red : Colors.green),
                     ),
-                    title: Text(p.identity,
-                        style: const TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.bold)),
-                    trailing: Icon(muted ? Icons.mic_off : Icons.mic,
-                        color: muted ? Colors.red : Colors.green),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              children: [
-                ElevatedButton(
-                  onPressed: _isConnected ? _toggleMic : null,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _isMuted ? Colors.red : Colors.green,
-                    padding: const EdgeInsets.all(20),
-                    shape: const CircleBorder(),
-                  ),
-                  child: Icon(_isMuted ? Icons.mic_off : Icons.mic,
-                      color: Colors.white, size: 40),
-                ),
-                const SizedBox(height: 10),
-                Text(_isMuted ? 'Muted' : 'Unmuted',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-              ],
-            ),
-          ),
+          SafeArea(top: false, child: _buildControls()),
         ],
       ),
     );
