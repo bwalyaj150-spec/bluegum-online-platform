@@ -355,3 +355,26 @@ class AttendanceSettings(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     school_class = relationship("Class")
+
+
+# ============================================================
+# MODULE 3: ACADEMIC PERFORMANCE TRACKING
+# New table only. create_all() creates it automatically.
+# Existing tables above are untouched.
+# ============================================================
+
+class GradingConfig(Base):
+    __tablename__ = "grading_configs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), unique=True, nullable=False, index=True)
+
+    # JSON-encoded list of thresholds, e.g.:
+    # [{"grade":"A","min":80},{"grade":"B","min":70},{"grade":"C","min":60},
+    #  {"grade":"D","min":50},{"grade":"F","min":0}]
+    grades_json = Column(Text, nullable=True)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    school_class = relationship("Class")

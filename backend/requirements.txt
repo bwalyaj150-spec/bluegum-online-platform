@@ -12,3 +12,4 @@ pydantic[email]
 psycopg[binary]
 pymupdf
 cloudinary
+fpdf2
