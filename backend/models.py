@@ -1,4 +1,7 @@
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime
+from sqlalchemy import (
+    Column, Integer, String, Boolean, ForeignKey, DateTime,
+    Text, Float, UniqueConstraint, Index
+)
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from database import Base
@@ -91,3 +94,191 @@ class LiveSession(Base):
 
     school_class = relationship("Class")
     topic = relationship("Topic")
+
+
+# ============================================================
+# MODULE 1: ASSIGNMENTS AND EXAMINATIONS
+# New tables only. create_all() creates them automatically.
+# Existing tables above are untouched.
+# ============================================================
+
+class Assignment(Base):
+    __tablename__ = "assignments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=False, index=True)
+    teacher_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    title = Column(String, nullable=False)
+    description = Column(Text, nullable=True)
+    instructions = Column(Text, nullable=True)
+
+    attachment_url = Column(String, nullable=True)
+    attachment_name = Column(String, nullable=True)
+
+    publication_date = Column(DateTime, nullable=True)
+    deadline = Column(DateTime, nullable=True)
+
+    status = Column(String, default="draft", nullable=False, index=True)
+    results_published = Column(Boolean, default=False, nullable=False)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    school_class = relationship("Class")
+    teacher = relationship("User")
+    submissions = relationship(
+        "AssignmentSubmission",
+        back_populates="assignment",
+        cascade="all, delete-orphan",
+    )
+
+
+class AssignmentSubmission(Base):
+    __tablename__ = "assignment_submissions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    assignment_id = Column(Integer, ForeignKey("assignments.id"), nullable=False, index=True)
+    student_profile_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+
+    submitted_at = Column(DateTime, default=datetime.utcnow)
+
+    file_url = Column(String, nullable=True)
+    file_name = Column(String, nullable=True)
+    answer_text = Column(Text, nullable=True)
+
+    status = Column(String, default="submitted", nullable=False)
+
+    mark = Column(Float, nullable=True)
+    feedback = Column(Text, nullable=True)
+
+    marked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    marked_at = Column(DateTime, nullable=True)
+
+    assignment = relationship("Assignment", back_populates="submissions")
+    student = relationship("StudentProfile")
+    marker = relationship("User")
+
+    __table_args__ = (
+        UniqueConstraint("assignment_id", "student_profile_id", name="uq_assignment_submission"),
+    )
+
+
+class Examination(Base):
+    __tablename__ = "examinations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=False, index=True)
+    teacher_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+
+    title = Column(String, nullable=False)
+    subject = Column(String, nullable=True)
+    instructions = Column(Text, nullable=True)
+
+    start_date = Column(DateTime, nullable=True)
+    end_date = Column(DateTime, nullable=True)
+    time_limit_minutes = Column(Integer, nullable=True)
+
+    total_marks = Column(Float, default=0, nullable=False)
+    allow_multiple_attempts = Column(Boolean, default=False, nullable=False)
+
+    status = Column(String, default="draft", nullable=False, index=True)
+    results_published = Column(Boolean, default=False, nullable=False)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    school_class = relationship("Class")
+    teacher = relationship("User")
+    questions = relationship(
+        "ExamQuestion",
+        back_populates="examination",
+        cascade="all, delete-orphan",
+        order_by="ExamQuestion.order_index",
+    )
+    attempts = relationship(
+        "ExamAttempt",
+        back_populates="examination",
+        cascade="all, delete-orphan",
+    )
+
+
+class ExamQuestion(Base):
+    __tablename__ = "exam_questions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    examination_id = Column(Integer, ForeignKey("examinations.id"), nullable=False, index=True)
+
+    question_type = Column(String, nullable=False)
+    question_text = Column(Text, nullable=False)
+
+    options = Column(Text, nullable=True)
+    correct_answer = Column(Text, nullable=True)
+
+    marks = Column(Float, default=1, nullable=False)
+    order_index = Column(Integer, default=0, nullable=False)
+
+    examination = relationship("Examination", back_populates="questions")
+    responses = relationship(
+        "ExamResponse",
+        back_populates="question",
+        cascade="all, delete-orphan",
+    )
+
+
+class ExamAttempt(Base):
+    __tablename__ = "exam_attempts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    examination_id = Column(Integer, ForeignKey("examinations.id"), nullable=False, index=True)
+    student_profile_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+
+    attempt_number = Column(Integer, default=1, nullable=False)
+
+    started_at = Column(DateTime, default=datetime.utcnow)
+    submitted_at = Column(DateTime, nullable=True)
+
+    status = Column(String, default="in_progress", nullable=False, index=True)
+
+    total_score = Column(Float, nullable=True)
+    marked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    marked_at = Column(DateTime, nullable=True)
+
+    examination = relationship("Examination", back_populates="attempts")
+    student = relationship("StudentProfile")
+    marker = relationship("User")
+    responses = relationship(
+        "ExamResponse",
+        back_populates="attempt",
+        cascade="all, delete-orphan",
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "examination_id", "student_profile_id", "attempt_number",
+            name="uq_exam_attempt",
+        ),
+    )
+
+
+class ExamResponse(Base):
+    __tablename__ = "exam_responses"
+
+    id = Column(Integer, primary_key=True, index=True)
+    attempt_id = Column(Integer, ForeignKey("exam_attempts.id"), nullable=False, index=True)
+    question_id = Column(Integer, ForeignKey("exam_questions.id"), nullable=False, index=True)
+
+    student_answer = Column(Text, nullable=True)
+
+    awarded_marks = Column(Float, nullable=True)
+    is_correct = Column(Boolean, nullable=True)
+    feedback = Column(Text, nullable=True)
+
+    marked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    marked_at = Column(DateTime, nullable=True)
+
+    attempt = relationship("ExamAttempt", back_populates="responses")
+    question = relationship("ExamQuestion", back_populates="responses")
+
+    __table_args__ = (
+        UniqueConstraint("attempt_id", "question_id", name="uq_exam_response"),
+    )

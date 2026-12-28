@@ -11,6 +11,7 @@ from classes import router as classes_router
 from students import router as students_router
 from live import router as live_router
 from slides import router as slides_router
+from assignments import router as assignments_router   # NEW (Module 1)
 
 # --- DATABASE INITIALIZATION ---
 # create_all ensures tables exist without deleting existing data
@@ -40,6 +41,7 @@ app.include_router(classes_router)
 app.include_router(students_router)
 app.include_router(live_router)
 app.include_router(slides_router)
+app.include_router(assignments_router)                 # NEW (Module 1)
 
 @app.get("/")
 def read_root():

@@ -11,3 +11,4 @@ livekit-api
 pydantic[email]
 psycopg[binary]
 pymupdf
+cloudinary
