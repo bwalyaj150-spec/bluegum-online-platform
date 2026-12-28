@@ -282,3 +282,76 @@ class ExamResponse(Base):
     __table_args__ = (
         UniqueConstraint("attempt_id", "question_id", name="uq_exam_response"),
     )
+
+
+# ============================================================
+# MODULE 2: ATTENDANCE MANAGEMENT
+# New tables only. create_all() creates them automatically.
+# Existing tables above are untouched.
+# ============================================================
+
+class LessonAttendance(Base):
+    __tablename__ = "lesson_attendance"
+
+    id = Column(Integer, primary_key=True, index=True)
+    live_session_id = Column(Integer, ForeignKey("live_sessions.id"), nullable=False, index=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=False, index=True)
+    student_profile_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+
+    joined_at = Column(DateTime, nullable=True)       # first join, backend UTC
+    left_at = Column(DateTime, nullable=True)         # last leave, backend UTC
+    total_seconds = Column(Integer, default=0, nullable=False)
+
+    # 'present' | 'late' | 'absent' | 'excused'
+    status = Column(String, default="present", nullable=False, index=True)
+
+    # Manual override by teacher
+    manual_override = Column(Boolean, default=False, nullable=False)
+    manual_note = Column(String, nullable=True)
+    marked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    marked_at = Column(DateTime, nullable=True)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    live_session = relationship("LiveSession")
+    school_class = relationship("Class")
+    student = relationship("StudentProfile")
+    marker = relationship("User")
+
+    # One attendance row per student per live session
+    __table_args__ = (
+        UniqueConstraint("live_session_id", "student_profile_id", name="uq_attendance_session_student"),
+    )
+
+
+class AttendanceEvent(Base):
+    __tablename__ = "attendance_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    attendance_id = Column(Integer, ForeignKey("lesson_attendance.id"), nullable=False, index=True)
+
+    # 'joined' | 'left' | 'manual'
+    event_type = Column(String, nullable=False)
+    at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    source = Column(String, default="webhook", nullable=False)  # 'webhook' | 'manual'
+    note = Column(String, nullable=True)
+
+    attendance = relationship("LessonAttendance")
+
+
+class AttendanceSettings(Base):
+    __tablename__ = "attendance_settings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), unique=True, nullable=False, index=True)
+
+    # Percentage of lesson duration needed to be marked 'present' (default 60)
+    present_threshold_percent = Column(Integer, default=60, nullable=False)
+    # Joined more than this many minutes after lesson started -> 'late' (default 5)
+    late_after_minutes = Column(Integer, default=5, nullable=False)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    school_class = relationship("Class")
