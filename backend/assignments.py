@@ -214,6 +214,11 @@ def create_assignment(
     db.commit()
     db.refresh(new_assignment)
 
+    # MODULE 4 HOOK — notify enrolled students when published
+    if new_assignment.status == "published":
+        from notifications import notify_assignment_published
+        notify_assignment_published(db, new_assignment)
+
     result = _assignment_to_dict(new_assignment)
     result["message"] = "Assignment created successfully!"
     return result
@@ -265,6 +270,11 @@ def create_assignment_with_file(
     db.add(new_assignment)
     db.commit()
     db.refresh(new_assignment)
+
+    # MODULE 4 HOOK — notify enrolled students when published
+    if new_assignment.status == "published":
+        from notifications import notify_assignment_published
+        notify_assignment_published(db, new_assignment)
 
     result = _assignment_to_dict(new_assignment)
     result["message"] = "Assignment created successfully!"
@@ -379,6 +389,8 @@ def delete_assignment(
     db.commit()
 
     return {"message": "Assignment deleted successfully!"}
+
+
 # ============================================================
 # TEACHER — ASSIGNMENT SUBMISSIONS
 # ============================================================
@@ -462,6 +474,10 @@ def publish_assignment_results(
     assignment.updated_at = _now()
     db.commit()
     db.refresh(assignment)
+
+    # MODULE 4 HOOK — notify students who submitted
+    from notifications import notify_assignment_results_published
+    notify_assignment_results_published(db, assignment)
 
     result = _assignment_to_dict(assignment)
     result["message"] = "Results published to students."
@@ -622,6 +638,17 @@ def student_submit_assignment(
     db.commit()
     db.refresh(new_submission)
 
+    # MODULE 4 HOOK — notify the teacher
+    from notifications import notify_teacher_of_submission
+    notify_teacher_of_submission(
+        db,
+        teacher_user_id=assignment.teacher_id,
+        class_id=assignment.class_id,
+        student_name=profile.full_name,
+        assignment_id=assignment.id,
+        assignment_title=assignment.title,
+    )
+
     return {
         "id": new_submission.id,
         "assignment_id": new_submission.assignment_id,
@@ -671,6 +698,11 @@ def create_examination(
     db.add(new_exam)
     db.commit()
     db.refresh(new_exam)
+
+    # MODULE 4 HOOK — notify students when exam is published
+    if new_exam.status == "published":
+        from notifications import notify_exam_published
+        notify_exam_published(db, new_exam)
 
     return _exam_to_dict(new_exam, message="Examination created successfully!")
 
@@ -823,7 +855,13 @@ def publish_exam_results(
     db.commit()
     db.refresh(exam)
 
+    # MODULE 4 HOOK — notify students who attempted
+    from notifications import notify_exam_results_published
+    notify_exam_results_published(db, exam)
+
     return _exam_to_dict(exam, message="Results published to students.")
+
+
 # ============================================================
 # TEACHER — EXAM QUESTIONS
 # ============================================================
@@ -1269,6 +1307,17 @@ def student_submit_exam(
     attempt.total_score = total_score if not requires_manual else None
     db.commit()
     db.refresh(attempt)
+
+    # MODULE 4 HOOK — notify the teacher
+    from notifications import notify_teacher_of_exam_attempt
+    notify_teacher_of_exam_attempt(
+        db,
+        teacher_user_id=exam.teacher_id,
+        class_id=exam.class_id,
+        student_name=profile.full_name,
+        exam_id=exam.id,
+        exam_title=exam.title,
+    )
 
     return {
         "attempt_id": attempt.id,

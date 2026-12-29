@@ -275,6 +275,10 @@ def create_topic(
     db.commit()
     db.refresh(new_topic)
 
+    # MODULE 4 HOOK — notify students
+    from notifications import notify_note_uploaded
+    notify_note_uploaded(db, new_topic)
+
     return {
         "id": new_topic.id,
         "title": new_topic.title,
@@ -320,6 +324,10 @@ def start_live_session(
     db.add(new_session)
     db.commit()
     db.refresh(new_session)
+
+    # MODULE 4 HOOK — notify students
+    from notifications import notify_live_class_started
+    notify_live_class_started(db, new_session)
 
     return {
         "live_code": live_code,

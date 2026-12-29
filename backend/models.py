@@ -378,3 +378,59 @@ class GradingConfig(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     school_class = relationship("Class")
+
+
+# ============================================================
+# MODULE 4: COMMUNICATION & NOTIFICATIONS
+# New tables only. create_all() creates them automatically.
+# Existing tables above are untouched.
+# ============================================================
+
+class Announcement(Base):
+    __tablename__ = "announcements"
+
+    id = Column(Integer, primary_key=True, index=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=False, index=True)
+    teacher_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    title = Column(String, nullable=False)
+    body = Column(Text, nullable=True)
+
+    # NULL = the entire class. Set = one specific student.
+    target_student_profile_id = Column(
+        Integer, ForeignKey("student_profiles.id"), nullable=True, index=True
+    )
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    school_class = relationship("Class")
+    teacher = relationship("User")
+    target_student = relationship("StudentProfile")
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+
+    # Optional scoping — a class the notification relates to
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True, index=True)
+
+    # 'announcement' | 'new_material' | 'new_assignment' | 'assignment_deadline'
+    # 'exam_announcement' | 'exam_result' | 'live_lesson' | 'academic_update' | 'deadline'
+    category = Column(String, nullable=False, index=True)
+
+    title = Column(String, nullable=False)
+    body = Column(Text, nullable=True)
+
+    # Reference to the related object — e.g. ('assignment', 17) → assignment id 17
+    related_type = Column(String, nullable=True)   # 'assignment' | 'exam' | 'note' | 'live' | 'announcement'
+    related_id = Column(Integer, nullable=True)
+
+    is_read = Column(Boolean, default=False, nullable=False, index=True)
+    read_at = Column(DateTime, nullable=True)
+
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+    user = relationship("User")
+    school_class = relationship("Class")
